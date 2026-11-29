@@ -1,0 +1,9 @@
+{
+  "output": "CFSkinKitDemo/Generated",
+  "accessLevel": "internal",
+  "colors": ["CFSkinKitDemo/Assets.xcassets"],
+  "images": ["CFSkinKitDemo/Assets.xcassets"],
+  "strings": { "directory": "CFSkinKitDemo", "table": "Localizable", "languages": ["en", "zh-Hans"] },
+  "fonts": { "tokens": "Tokens/SkinFontTokens.yml" },
+  "swiftgen": { "version": "6.6.3" }
+}

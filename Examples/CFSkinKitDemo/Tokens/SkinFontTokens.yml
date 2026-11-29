@@ -1,0 +1,7 @@
+# Font tokens for the demo. `font` (a PostScript name) is optional; without it the system font is used.
+tokens:
+  - { name: title24B, size: 24, weight: bold }
+  - { name: body16, size: 16, weight: regular }
+  - { name: body16M, size: 16, weight: medium }
+  - { name: caption13, size: 13, weight: regular }
+  - { name: mono14, size: 14, weight: medium, font: Menlo-Bold }
