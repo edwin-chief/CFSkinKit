@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.swift-version }})
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        swift-version: ["5.0", "6"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select simulator
+        id: simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for r,l in d.items() if 'iOS' in r for x in l if x['name'].startswith('iPhone')))")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme CFSkinKit \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            SWIFT_VERSION=${{ matrix.swift-version }} | tail -n 40
+
+  example:
+    name: Example and code generation
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SwiftGen
+        run: brew install swiftgen
+      - name: Generator tests
+        run: python3 -m unittest discover -s Tests/Generator -v
+      - name: Generated files are up to date
+        run: Scripts/cfskin-gen --config Examples/CFSkinKitDemo/cfskin.json --check
+      - name: Build example
+        run: |
+          set -o pipefail
+          xcodebuild build -project Examples/CFSkinKitDemo/CFSkinKitDemo.xcodeproj -scheme CFSkinKitDemo \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO | tail -n 20
+
+  docs:
+    name: Documentation
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DocC
+        run: |
+          set -o pipefail
+          xcodebuild docbuild -scheme CFSkinKit -destination 'generic/platform=iOS Simulator' | tail -n 20
