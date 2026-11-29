@@ -46,6 +46,7 @@ Descriptor constants are generated from your asset catalogs, strings files and a
 - ``SkinCompatible``
 - ``SkinProxy``
 - ``SkinLayerProxy``
+- ``SkinButtonConfigurationProxy``
 
 ### SwiftUI
 

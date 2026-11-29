@@ -84,6 +84,13 @@ public enum Skin {
         ])
     }
 
+    /// Returns a trait collection for the current theme, or for the screen appearance when the theme
+    /// follows the system. Use it to resolve colors outside of a view.
+    public static func effectiveTraitCollection() -> UITraitCollection {
+        let style = theme == .system ? SkinWindowApplier.systemStyle : theme.userInterfaceStyle
+        return UITraitCollection(userInterfaceStyle: style)
+    }
+
     /// Applies pending changes synchronously.
     ///
     /// Changes made within the same run loop are normally coalesced and applied on the next one.

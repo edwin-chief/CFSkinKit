@@ -38,6 +38,14 @@ public struct SkinColor: Hashable, Sendable {
         resolved.resolvedColor(with: Skin.effectiveTraitCollection(for: view)).cgColor
     }
 
+    /// The `CGColor` for the current ``Skin/theme`` (or the screen appearance when following the system).
+    ///
+    /// Use it for layers that do not belong to a view. For a view's layer, prefer ``cgColor(for:)``.
+    @MainActor
+    public var cgColor: CGColor {
+        resolved.resolvedColor(with: Skin.effectiveTraitCollection()).cgColor
+    }
+
     /// The SwiftUI color.
     @MainActor
     public var swiftUIColor: Color {
