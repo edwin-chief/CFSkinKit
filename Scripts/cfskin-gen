@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""
+cfskin-gen: generates CFSkinKit constants (SkinColor / SkinImage / SkinText / SkinFont) with SwiftGen.
+
+Usage:
+    cfskin-gen --config path/to/cfskin.json            # generate into the configured output directory
+    cfskin-gen --config path/to/cfskin.json --check    # regenerate into a temp directory and compare (CI)
+
+Only the Python 3 standard library and SwiftGen are required. See README "Code generation" for the
+configuration format. All paths in the configuration are relative to the configuration file.
+"""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "Templates"
+OUTPUT_FILES = {
+    "colors": "SkinColor+Generated.swift",
+    "images": "SkinImage+Generated.swift",
+    "strings": "SkinText+Generated.swift",
+    "fonts": "SkinFont+Generated.swift",
+}
+PLACEHOLDER = re.compile(r"%(\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:l|ll|h)?([@dDiuUxXoOfeEgGcCsSp])")
+VALID_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$|^[0-9][A-Za-z0-9_]*$")
+VALID_WEIGHTS = {"regular", "medium", "semibold", "bold", "black"}
+
+
+class GenerationError(Exception):
+    pass
+
+
+def warn(message: str) -> None:
+    print(f"[warn] {message}", file=sys.stderr)
+
+
+def info(message: str) -> None:
+    print(f"[info] {message}")
+
+
+# MARK: - Configuration
+
+def load_config(path: Path) -> dict:
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise GenerationError(f"cannot read {path}: {error}")
+    base = path.parent
+
+    def resolve(value: str) -> Path:
+        return (base / value).resolve()
+
+    def resolve_list(key: str) -> list:
+        values = config.get(key) or []
+        if isinstance(values, str):
+            values = [values]
+        return [resolve(v) for v in values]
+
+    if "output" not in config:
+        raise GenerationError("`output` is required")
+
+    strings = config.get("strings")
+    fonts = config.get("fonts")
+    swiftgen = config.get("swiftgen") or {}
+    access = config.get("accessLevel", "internal")
+    if access not in ("internal", "public"):
+        raise GenerationError("`accessLevel` must be \"internal\" or \"public\"")
+
+    return {
+        "output": resolve(config["output"]),
+        "public": access == "public",
+        "colors": resolve_list("colors"),
+        "images": resolve_list("images"),
+        "strings": None if not strings else {
+            "directory": resolve(strings["directory"]),
+            "table": strings.get("table", "Localizable"),
+            "languages": strings.get("languages"),
+        },
+        "fonts": None if not fonts else {
+            "tokens": resolve(fonts["tokens"]),
+            "files": [resolve(v) for v in fonts.get("files", [])],
+        },
+        "swiftgen_path": swiftgen.get("path", "swiftgen"),
+        "swiftgen_version": swiftgen.get("version"),
+    }
+
+
+def check_swiftgen(path: str, version) -> None:
+    if shutil.which(path) is None:
+        raise GenerationError(f"SwiftGen not found ({path}). Install it with `brew install swiftgen`.")
+    if version:
+        output = subprocess.run([path, "--version"], capture_output=True, text=True).stdout
+        if f"SwiftGen v{version}" not in output:
+            raise GenerationError(f"SwiftGen {version} is required, found: {output.strip()}")
+
+
+# MARK: - Strings
+
+def load_strings(path: Path) -> dict:
+    # plutil parses old-style plists (.strings) including escapes and multi-line values.
+    result = subprocess.run(["plutil", "-convert", "json", "-o", "-", str(path)], capture_output=True)
+    if result.returncode != 0:
+        raise GenerationError(f"cannot parse {path}: {result.stderr.decode().strip()}")
+    return json.loads(result.stdout.decode("utf-8"))
+
+
+def merge_strings(strings: dict, destination: Path) -> None:
+    """Merges the keys of every language (union) into one table for SwiftGen.
+
+    Languages may not contain the same keys; using only one of them would drop keys.
+    The translation used for the doc comment comes from the first language that has the key.
+    """
+    directory, table = strings["directory"], strings["table"]
+    available = sorted(p.name[: -len(".lproj")] for p in directory.glob("*.lproj")
+                       if (p / f"{table}.strings").exists())
+    if not available:
+        raise GenerationError(f"no *.lproj/{table}.strings found in {directory}")
+    order = strings["languages"] or sorted(available, key=lambda code: (code not in ("en", "Base"), code))
+    missing_languages = [code for code in order if code not in available]
+    if missing_languages:
+        raise GenerationError(f"languages without {table}.strings: {', '.join(missing_languages)}")
+
+    tables = {code: load_strings(directory / f"{code}.lproj" / f"{table}.strings") for code in order}
+    merged = {}
+    for code in order:
+        for key, value in tables[code].items():
+            merged.setdefault(key, value)
+
+    skipped = sorted(k for k in merged if not VALID_KEY.match(k))
+    for key in skipped:
+        warn(f"skipped key that is not a valid identifier: {key!r}")
+
+    for key in sorted(merged):
+        signatures = {tuple(m.group(2) for m in PLACEHOLDER.finditer(t[key])) for t in tables.values() if key in t}
+        if len(signatures) > 1:
+            warn(f"placeholders differ between languages: {key}")
+
+    destination.mkdir(parents=True, exist_ok=True)
+    lines = [f"{json.dumps(k, ensure_ascii=False)} = {json.dumps(merged[k], ensure_ascii=False)};"
+             for k in sorted(merged) if k not in skipped]
+    (destination / f"{table}.strings").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    missing = {code: len(set(merged) - set(t)) for code, t in tables.items()}
+    info(f"strings: {len(lines)} keys; missing per language: {missing}")
+
+
+# MARK: - SwiftGen
+
+def swiftgen_config(config: dict, work: Path, output: Path) -> str:
+    params = "\n      params:\n        publicAccess: true" if config["public"] else ""
+
+    def entry(parser_inputs, template, destination, with_params=True):
+        inputs = "\n".join(f"      - {json.dumps(str(p))}" for p in parser_inputs)
+        extra = params if with_params else ""
+        return (f"  - inputs:\n{inputs}\n    outputs:\n      templatePath: {json.dumps(str(TEMPLATES_DIR / template))}"
+                f"\n      output: {json.dumps(str(destination))}{extra}")
+
+    sections = []
+    if config["colors"]:
+        sections.append("xcassets:\n" + entry(config["colors"], "skin-colors.stencil", output / OUTPUT_FILES["colors"]))
+    if config["images"]:
+        block = entry(config["images"], "skin-images.stencil", output / OUTPUT_FILES["images"])
+        if config["colors"]:
+            sections[-1] += "\n" + block
+        else:
+            sections.append("xcassets:\n" + block)
+    if config["strings"]:
+        sections.append("strings:\n" + entry([work / "strings"], "skin-strings.stencil", output / OUTPUT_FILES["strings"]))
+    if config["fonts"]:
+        tokens = config["fonts"]["tokens"]
+        yaml = [entry([tokens], "skin-fonts.stencil", output / OUTPUT_FILES["fonts"]),
+                entry([tokens], "internal-font-tokens.stencil", work / "font-tokens.txt", with_params=False)]
+        sections.append("yaml:\n" + "\n".join(yaml))
+        if config["fonts"]["files"]:
+            sections.append("fonts:\n" + entry(config["fonts"]["files"], "internal-font-names.stencil",
+                                               work / "font-names.txt", with_params=False))
+    if not sections:
+        raise GenerationError("nothing to generate: configure at least one of colors, images, strings, fonts")
+    return "\n".join(sections) + "\n"
+
+
+def run_swiftgen(path: str, config_text: str, work: Path) -> None:
+    config_file = work / "swiftgen.yml"
+    config_file.write_text(config_text, encoding="utf-8")
+    result = subprocess.run([path, "config", "run", "--config", str(config_file)], capture_output=True, text=True)
+    # SwiftGen may exit with 0 even when a template fails, so errors are also detected in the output.
+    if result.returncode != 0 or "Error:" in result.stderr or "Error:" in result.stdout:
+        raise GenerationError(f"SwiftGen failed:\n{result.stdout}{result.stderr}")
+
+
+# MARK: - Post-processing
+
+def check_font_tokens(work: Path, has_font_files: bool) -> None:
+    tokens = [line.split("|") for line in (work / "font-tokens.txt").read_text(encoding="utf-8").splitlines() if line]
+    names = [t[0] for t in tokens]
+    errors = [f"duplicate font token: {n}" for n in sorted({n for n in names if names.count(n) > 1})]
+    for name, _, weight in tokens:
+        if weight and weight not in VALID_WEIGHTS:
+            errors.append(f"font token {name} has an unknown weight {weight!r} (expected {sorted(VALID_WEIGHTS)})")
+    if has_font_files:
+        available = set((work / "font-names.txt").read_text(encoding="utf-8").split())
+        for name, font, _ in tokens:
+            if font and font not in available:
+                errors.append(f"font token {name} uses {font}, which is not in the font files")
+    if errors:
+        raise GenerationError("\n".join(errors))
+    info(f"fonts: {len(names)} tokens")
+
+
+def prune_empty_assets(config: dict, output: Path) -> None:
+    """Removes constants for imagesets / colorsets that contain no image file or color value."""
+    checks = [("images", ".imageset", lambda c: any("filename" in i for i in c.get("images", []))),
+              ("colors", ".colorset", lambda c: any("color" in i for i in c.get("colors", [])))]
+    for section, suffix, has_content in checks:
+        if not config[section]:
+            continue
+        empty = set()
+        for catalog in config[section]:
+            for asset in catalog.rglob(f"*{suffix}"):
+                contents = json.loads((asset / "Contents.json").read_text(encoding="utf-8"))
+                if not has_content(contents):
+                    empty.add(asset.name[: -len(suffix)])
+        if not empty:
+            continue
+        path = output / OUTPUT_FILES[section]
+        kept = []
+        for line in path.read_text(encoding="utf-8").split("\n"):
+            match = re.search(r'\(name: "([^"]+)"\)', line)
+            if match and match.group(1) in empty:
+                warn(f"skipped empty asset: {match.group(1)}")
+                continue
+            kept.append(line)
+        path.write_text("\n".join(kept), encoding="utf-8")
+
+
+DECL = re.compile(r"^  static (?:let|func) (\w+)")
+
+
+def normalize(path: Path) -> None:
+    """Sorts members by identifier (case-sensitive).
+
+    SwiftGen does not order keys that differ only in case deterministically, which would make
+    `--check` flaky.
+    """
+    lines = path.read_text(encoding="utf-8").split("\n")
+    start = next(i for i, line in enumerate(lines) if re.match(r"^(public )?extension ", line))
+    end = max(i for i, line in enumerate(lines) if line == "}")
+    header, body, footer = lines[: start + 1], lines[start + 1:end], lines[end:]
+
+    entries, pending, index = [], [], 0
+    while index < len(body):
+        line = body[index]
+        if not line.strip():
+            index += 1
+            continue
+        if line.startswith("  ///"):
+            pending.append(line)
+        else:
+            match = DECL.match(line)
+            if not match:
+                raise GenerationError(f"{path.name}: unexpected line {line!r}")
+            block = pending + [line]
+            pending = []
+            if line.rstrip().endswith("{"):
+                while body[index] != "  }":
+                    index += 1
+                    block.append(body[index])
+            entries.append((match.group(1), block))
+        index += 1
+    entries.sort(key=lambda entry: entry[0])
+    path.write_text("\n".join(header + [l for _, b in entries for l in b] + footer), encoding="utf-8")
+
+
+def check_duplicates(path: Path) -> None:
+    seen = defaultdict(list)
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        match = DECL.match(line)
+        if match:
+            seen[match.group(1)].append(number)
+    duplicates = [f"{path.name}: {name} is defined on lines {lines}" for name, lines in seen.items() if len(lines) > 1]
+    if duplicates:
+        raise GenerationError("identifier collisions:\n" + "\n".join(duplicates))
+
+
+# MARK: - Main
+
+def generate(config: dict, output: Path) -> list:
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        if config["strings"]:
+            merge_strings(config["strings"], work / "strings")
+        output.mkdir(parents=True, exist_ok=True)
+        produced = [OUTPUT_FILES[k] for k in ("colors", "images", "strings", "fonts") if config[k]]
+        for name in produced:
+            (output / name).unlink(missing_ok=True)
+        run_swiftgen(config["swiftgen_path"], swiftgen_config(config, work, output), work)
+        for name in produced:
+            if not (output / name).is_file() or not (output / name).stat().st_size:
+                raise GenerationError(f"{name} was not generated (template error?)")
+        if config["fonts"]:
+            check_font_tokens(work, bool(config["fonts"]["files"]))
+        prune_empty_assets(config, output)
+        for name in produced:
+            if name != OUTPUT_FILES["fonts"]:
+                normalize(output / name)
+            check_duplicates(output / name)
+        return produced
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate CFSkinKit constants with SwiftGen.")
+    parser.add_argument("--config", required=True, type=Path, help="path to cfskin.json")
+    parser.add_argument("--check", action="store_true",
+                        help="regenerate into a temporary directory and fail if the output differs")
+    args = parser.parse_args()
+
+    try:
+        config = load_config(args.config.resolve())
+        check_swiftgen(config["swiftgen_path"], config["swiftgen_version"])
+        if not args.check:
+            produced = generate(config, config["output"])
+            info(f"generated {', '.join(produced)} in {config['output']}")
+            return 0
+        with tempfile.TemporaryDirectory() as temp:
+            produced = generate(config, Path(temp))
+            stale = [n for n in produced
+                     if not (config["output"] / n).is_file()
+                     or (config["output"] / n).read_bytes() != (Path(temp) / n).read_bytes()]
+        if stale:
+            print(f"[error] generated files are out of date: {', '.join(stale)}. "
+                  f"Run cfskin-gen --config {args.config} and commit the result.", file=sys.stderr)
+            return 1
+        info("generated files are up to date")
+        return 0
+    except GenerationError as error:
+        print(f"[error] {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,2 @@
+{% for file in files %}{% for document in file.documents %}{% for token in document.data.tokens %}{{token.name}}|{{token.font}}|{{token.weight}}
+{% endfor %}{% endfor %}{% endfor %}
