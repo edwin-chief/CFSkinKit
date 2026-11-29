@@ -51,7 +51,7 @@ Xcode 中选择 **File ▸ Add Package Dependencies…**,输入 `https://github.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/edwin-chief/CFSkinKit.git", exact: "0.1.0")
+    .package(url: "https://github.com/edwin-chief/CFSkinKit.git", exact: "0.2.0")
 ]
 ```
 
@@ -134,14 +134,33 @@ Skin.theme = .dark   // label 当场更新
 每个方法会**立即赋值一次**,之后在它跟随的设置变化时再次赋值。同一属性重复绑定时,后设置的覆盖先设置的。绑定随对象释放。
 
 | 类型 | 方法 |
-|------|------|
-| `UIView` | `backgroundColor(_:)`、`tintColor(_:)`、`layer.borderColor(_:)`、`layer.backgroundColor(_:)`、`layer.shadowColor(_:)`、`onChange(_:_:)` |
-| `UILabel` | `text(_:)`、`textColor(_:)`、`font(_:)` |
-| `UIButton` | `title(_:for:)`、`titleColor(_:for:)`、`image(_:for:)`、`font(_:)` |
-| `UITextField` | `placeholder(_:)`、`textColor(_:)`、`font(_:)` |
-| `UITextView` | `textColor(_:)`、`font(_:)` |
-| `UIImageView` | `image(_:)` |
-| `UINavigationItem`、`UIBarItem` | `title(_:)` |
+|------|---------|
+| `UIView` (所有视图) | `backgroundColor`, `tintColor`, `layer.borderColor`, `layer.backgroundColor`, `layer.shadowColor`, `onChange` |
+| `UILabel` | `text`, `textColor`, `font`, `highlightedTextColor`, `shadowColor` |
+| `UIButton` | `title(_:for:)`, `titleColor(_:for:)`, `image(_:for:)`, `backgroundImage(_:for:)`, `font` |
+| `UIButton.Configuration` (`button.skin.configuration`) | `title`, `subtitle`, `baseForegroundColor`, `baseBackgroundColor`, `image`, `titleFont`, `subtitleFont` |
+| `UITextField` | `placeholder`, `placeholder(_:color:font:)`, `textColor`, `font` |
+| `UITextView` | `textColor`, `font` |
+| `UISearchBar` | `placeholder`, `placeholder(_:color:font:)`, `textColor`, `font`, `searchFieldBackgroundColor`, `barTintColor` |
+| `UIImageView` | `image`, `highlightedImage` |
+| `UISegmentedControl` | `title(_:forSegmentAt:)`, `image(_:forSegmentAt:)`, `selectedSegmentTintColor`, `titleColor(_:for:)`, `titleFont(_:for:)` |
+| `UISwitch` | `onTintColor`, `thumbTintColor` |
+| `UISlider` | `minimumTrackTintColor`, `maximumTrackTintColor`, `thumbTintColor` |
+| `UIProgressView` | `progressTintColor`, `trackTintColor` |
+| `UIActivityIndicatorView` | `color` |
+| `UIPageControl` | `currentPageIndicatorTintColor`, `pageIndicatorTintColor` |
+| `UIRefreshControl` | `title(_:color:font:)` |
+| `UITableView` | `separatorColor`, `sectionIndexColor`, `backgroundViewColor` |
+| `UICollectionView` | `backgroundViewColor` |
+| `UINavigationBar` | `barBackgroundColor`, `barShadowColor`, `titleColor`, `titleFont`, `largeTitleColor`, `largeTitleFont` |
+| `UITabBar` | `barBackgroundColor`, `barShadowColor`, `itemTitleColor(_:for:)`, `itemTitleFont(_:for:)`, `itemIconColor(_:for:)`, `unselectedItemTintColor` |
+| `UINavigationItem` | `title` |
+| `UIBarItem` (`UITabBarItem`, `UIBarButtonItem`) | `title`, `image` |
+| `UITabBarItem` | `selectedImage`, `badgeColor` |
+| `UIBarButtonItem` | `tintColor` |
+| `CALayer` | `backgroundColor`, `borderColor`, `shadowColor` |
+| `CAShapeLayer` | `fillColor`, `strokeColor` |
+| `CAGradientLayer` | `colors` |
 
 ```swift
 navigationItem.skin.title(.settings_title)
@@ -156,6 +175,46 @@ card.skin.backgroundColor(.surface).layer.borderColor(.border)
 
 progressLabel.skin.text(.unread_count(count))     // count 变化时重新绑定一次
 priceLabel.skin.font(SkinFont.mono14.fixed)       // 固定字号,不跟随 Skin.fontSize
+```
+
+#### 基于 Configuration 的按钮
+
+用 `UIButton(configuration:)` 创建的按钮会忽略 `setTitleColor(_:for:)`,也会覆盖 `titleLabel.font`。请通过 `skin.configuration` 绑定(先设置 configuration):
+
+```swift
+let button = UIButton(configuration: .filled())
+button.skin.configuration
+    .title(.button_continue)
+    .baseForegroundColor(.onAccent)
+    .baseBackgroundColor(.accent)
+    .titleFont(.body16M)
+```
+
+这类按钮上 `title(_:for:)` 仍然有效,`font(_:)` 会自动改用 `titleTextAttributesTransformer`。
+
+#### 导航栏与 TabBar
+
+导航栏和 TabBar 的绑定写入它们的 `UIBarAppearance` 对象。始终更新 `standardAppearance`;`scrollEdgeAppearance` 和 compact 外观只有在你设置过时才更新。请先配置外观:
+
+```swift
+let appearance = UINavigationBarAppearance()
+appearance.configureWithOpaqueBackground()
+navigationBar.standardAppearance = appearance
+navigationBar.scrollEdgeAppearance = appearance
+navigationBar.skin.barBackgroundColor(.surface).titleColor(.textPrimary).titleFont(.body16M)
+
+tabBar.skin
+    .itemTitleColor(.accent, for: .selected)
+    .itemIconColor(.textSecondary, for: .normal)
+```
+
+#### 自己创建的图层
+
+`CALayer`、`CAShapeLayer`、`CAGradientLayer` 可以直接绑定,适合图表和渐变。图层没有 trait collection,颜色按 `Skin.theme` 解析(跟随系统时按屏幕外观)。视图自己的图层,优先用 `view.skin.layer`。
+
+```swift
+gradientLayer.skin.colors([.accent, .surface])
+ringLayer.skin.strokeColor(.accent).fillColor(.clear)
 ```
 
 #### 其他场景:`onChange`

@@ -51,7 +51,7 @@ Or in `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/edwin-chief/CFSkinKit.git", exact: "0.1.0")
+    .package(url: "https://github.com/edwin-chief/CFSkinKit.git", exact: "0.2.0")
 ]
 ```
 
@@ -135,13 +135,32 @@ Each method applies the value **immediately** and again whenever the setting it 
 
 | Type | Methods |
 |------|---------|
-| `UIView` | `backgroundColor(_:)`, `tintColor(_:)`, `layer.borderColor(_:)`, `layer.backgroundColor(_:)`, `layer.shadowColor(_:)`, `onChange(_:_:)` |
-| `UILabel` | `text(_:)`, `textColor(_:)`, `font(_:)` |
-| `UIButton` | `title(_:for:)`, `titleColor(_:for:)`, `image(_:for:)`, `font(_:)` |
-| `UITextField` | `placeholder(_:)`, `textColor(_:)`, `font(_:)` |
-| `UITextView` | `textColor(_:)`, `font(_:)` |
-| `UIImageView` | `image(_:)` |
-| `UINavigationItem`, `UIBarItem` | `title(_:)` |
+| `UIView` (every view) | `backgroundColor`, `tintColor`, `layer.borderColor`, `layer.backgroundColor`, `layer.shadowColor`, `onChange` |
+| `UILabel` | `text`, `textColor`, `font`, `highlightedTextColor`, `shadowColor` |
+| `UIButton` | `title(_:for:)`, `titleColor(_:for:)`, `image(_:for:)`, `backgroundImage(_:for:)`, `font` |
+| `UIButton.Configuration` (`button.skin.configuration`) | `title`, `subtitle`, `baseForegroundColor`, `baseBackgroundColor`, `image`, `titleFont`, `subtitleFont` |
+| `UITextField` | `placeholder`, `placeholder(_:color:font:)`, `textColor`, `font` |
+| `UITextView` | `textColor`, `font` |
+| `UISearchBar` | `placeholder`, `placeholder(_:color:font:)`, `textColor`, `font`, `searchFieldBackgroundColor`, `barTintColor` |
+| `UIImageView` | `image`, `highlightedImage` |
+| `UISegmentedControl` | `title(_:forSegmentAt:)`, `image(_:forSegmentAt:)`, `selectedSegmentTintColor`, `titleColor(_:for:)`, `titleFont(_:for:)` |
+| `UISwitch` | `onTintColor`, `thumbTintColor` |
+| `UISlider` | `minimumTrackTintColor`, `maximumTrackTintColor`, `thumbTintColor` |
+| `UIProgressView` | `progressTintColor`, `trackTintColor` |
+| `UIActivityIndicatorView` | `color` |
+| `UIPageControl` | `currentPageIndicatorTintColor`, `pageIndicatorTintColor` |
+| `UIRefreshControl` | `title(_:color:font:)` |
+| `UITableView` | `separatorColor`, `sectionIndexColor`, `backgroundViewColor` |
+| `UICollectionView` | `backgroundViewColor` |
+| `UINavigationBar` | `barBackgroundColor`, `barShadowColor`, `titleColor`, `titleFont`, `largeTitleColor`, `largeTitleFont` |
+| `UITabBar` | `barBackgroundColor`, `barShadowColor`, `itemTitleColor(_:for:)`, `itemTitleFont(_:for:)`, `itemIconColor(_:for:)`, `unselectedItemTintColor` |
+| `UINavigationItem` | `title` |
+| `UIBarItem` (`UITabBarItem`, `UIBarButtonItem`) | `title`, `image` |
+| `UITabBarItem` | `selectedImage`, `badgeColor` |
+| `UIBarButtonItem` | `tintColor` |
+| `CALayer` | `backgroundColor`, `borderColor`, `shadowColor` |
+| `CAShapeLayer` | `fillColor`, `strokeColor` |
+| `CAGradientLayer` | `colors` |
 
 ```swift
 navigationItem.skin.title(.settings_title)
@@ -156,6 +175,46 @@ card.skin.backgroundColor(.surface).layer.borderColor(.border)
 
 progressLabel.skin.text(.unread_count(count))     // rebind when `count` changes
 priceLabel.skin.font(SkinFont.mono14.fixed)       // fixed size, ignores Skin.fontSize
+```
+
+#### Configuration-based buttons
+
+Buttons created with `UIButton(configuration:)` ignore `setTitleColor(_:for:)` and override `titleLabel.font`. Bind them through `skin.configuration` (assign the configuration first):
+
+```swift
+let button = UIButton(configuration: .filled())
+button.skin.configuration
+    .title(.button_continue)
+    .baseForegroundColor(.onAccent)
+    .baseBackgroundColor(.accent)
+    .titleFont(.body16M)
+```
+
+`title(_:for:)` keeps working on these buttons, and `font(_:)` switches to `titleTextAttributesTransformer` automatically.
+
+#### Bars
+
+Navigation bar and tab bar bindings write into their `UIBarAppearance` objects. They always update `standardAppearance`, and also the other appearances (`scrollEdgeAppearance`, compact ones) when you have set them. Configure the appearances first:
+
+```swift
+let appearance = UINavigationBarAppearance()
+appearance.configureWithOpaqueBackground()
+navigationBar.standardAppearance = appearance
+navigationBar.scrollEdgeAppearance = appearance
+navigationBar.skin.barBackgroundColor(.surface).titleColor(.textPrimary).titleFont(.body16M)
+
+tabBar.skin
+    .itemTitleColor(.accent, for: .selected)
+    .itemIconColor(.textSecondary, for: .normal)
+```
+
+#### Layers you own
+
+`CALayer`, `CAShapeLayer` and `CAGradientLayer` can be bound directly, which is handy for charts and gradients. A layer has no trait collection, so colors are resolved with `Skin.theme` (or the screen appearance when following the system). For a view's own layer, prefer `view.skin.layer`.
+
+```swift
+gradientLayer.skin.colors([.accent, .surface])
+ringLayer.skin.strokeColor(.accent).fillColor(.clear)
 ```
 
 #### Anything else: `onChange`

@@ -22,6 +22,13 @@ Run the tests:
 xcodebuild test -scheme CFSkinKit -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
+The performance test prints replay durations. To also assert the one-frame budget (on a developer machine,
+not on shared CI runners):
+
+```bash
+TEST_RUNNER_CFSKIN_PERF_ASSERT=1 xcodebuild test -scheme CFSkinKit -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
 The code generator needs SwiftGen (`brew install swiftgen`) and Python 3:
 
 ```bash
@@ -43,11 +50,11 @@ Scripts/cfskin-gen --config Examples/CFSkinKitDemo/cfskin.json --check
 Add a `SkinProxy+YourType.swift` file in `Sources/CFSkinKit/UIKit/`, following the existing ones:
 
 ```swift
-public extension SkinProxy where Base: UISwitch {
-    /// Binds `onTintColor`.
+public extension SkinProxy where Base: UIStepper {
+    /// Binds `tintColor` of the increment and decrement images.
     @discardableResult
-    func onTintColor(_ color: SkinColor) -> SkinProxy<Base> {
-        bind(SkinBindingID("onTintColor"), .theme) { $0.onTintColor = color.resolved }
+    func stepperTint(_ color: SkinColor) -> SkinProxy<Base> {
+        bind(SkinBindingID("stepperTint"), .theme) { $0.tintColor = color.resolved }
     }
 }
 ```
