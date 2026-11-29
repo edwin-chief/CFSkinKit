@@ -1,0 +1,4 @@
+"hello" = "Hello";
+"only_en" = "Only English";
+"greeting_fmt" = "Hi %@, you have %d items";
+"c_style" = "bad %s";
