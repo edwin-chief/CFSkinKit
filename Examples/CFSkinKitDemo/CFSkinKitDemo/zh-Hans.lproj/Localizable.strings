@@ -21,3 +21,7 @@
 "list_row" = "行";
 "swiftui_section" = "SwiftUI";
 "swiftui_caption" = "这些视图来自 SwiftUI。";
+"controls_section" = "控件";
+"button_filled" = "开始使用";
+"button_filled_subtitle" = "基于 Configuration 的按钮";
+"pull_to_refresh" = "正在刷新…";

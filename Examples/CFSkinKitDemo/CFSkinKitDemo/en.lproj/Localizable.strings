@@ -21,3 +21,7 @@
 "list_row" = "Row";
 "swiftui_section" = "SwiftUI";
 "swiftui_caption" = "These views come from SwiftUI.";
+"controls_section" = "Controls";
+"button_filled" = "Get started";
+"button_filled_subtitle" = "Configuration-based button";
+"pull_to_refresh" = "Refreshing…";

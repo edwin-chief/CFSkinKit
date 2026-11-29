@@ -15,8 +15,10 @@ final class DemoViewController: UIViewController {
         navigationItem.skin.title(.demo_title)
         view.skin.backgroundColor(.background)
         setupLayout()
+        setupRefreshControl()
         stack.addArrangedSubview(makeSection(.settings_section, makeSettings()))
         stack.addArrangedSubview(makeSection(.samples_section, makeSamples()))
+        stack.addArrangedSubview(makeSection(.controls_section, ControlsSection.makeViews()))
         stack.addArrangedSubview(makeSection(.list_section, [makeList()]))
         stack.addArrangedSubview(makeSection(.swiftui_section, [makeSwiftUI()]))
 
@@ -125,7 +127,7 @@ final class DemoViewController: UIViewController {
         tableView.dataSource = self
         tableView.isScrollEnabled = false
         tableView.heightAnchor.constraint(equalToConstant: 220).isActive = true
-        tableView.skin.backgroundColor(.surface)
+        tableView.skin.backgroundColor(.surface).separatorColor(.border)
         return tableView
     }
 
@@ -135,6 +137,15 @@ final class DemoViewController: UIViewController {
         host.view.backgroundColor = .clear
         host.didMove(toParent: self)
         return host.view
+    }
+
+    private func setupRefreshControl() {
+        let refresh = UIRefreshControl()
+        refresh.skin.title(.pull_to_refresh, color: .textSecondary, font: .caption13).tintColor(.accent)
+        refresh.addAction(UIAction { [weak refresh] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { refresh?.endRefreshing() }
+        }, for: .valueChanged)
+        scrollView.refreshControl = refresh
     }
 
     // MARK: - Layout

@@ -8,6 +8,7 @@ extension SkinColor {
   static let accent = SkinColor(name: "accent")
   static let background = SkinColor(name: "background")
   static let border = SkinColor(name: "border")
+  static let onAccent = SkinColor(name: "onAccent")
   static let surface = SkinColor(name: "surface")
   static let textPrimary = SkinColor(name: "textPrimary")
   static let textSecondary = SkinColor(name: "textSecondary")

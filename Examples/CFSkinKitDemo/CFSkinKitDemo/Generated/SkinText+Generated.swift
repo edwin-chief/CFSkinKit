@@ -7,6 +7,12 @@ import CFSkinKit
 extension SkinText {
   /// Continue
   static let button_continue = SkinText("button_continue")
+  /// Get started
+  static let button_filled = SkinText("button_filled")
+  /// Configuration-based button
+  static let button_filled_subtitle = SkinText("button_filled_subtitle")
+  /// Controls
+  static let controls_section = SkinText("controls_section")
   /// CFSkinKit Demo
   static let demo_title = SkinText("demo_title")
   /// This line uses a fixed font size.
@@ -25,6 +31,8 @@ extension SkinText {
   static let list_row = SkinText("list_row")
   /// Reused cells
   static let list_section = SkinText("list_section")
+  /// Refreshing…
+  static let pull_to_refresh = SkinText("pull_to_refresh")
   /// Bound views
   static let samples_section = SkinText("samples_section")
   /// Search
